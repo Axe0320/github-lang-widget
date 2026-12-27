@@ -53,8 +53,7 @@ export default async function handler(request, response) {
   }
 
   try {
-    const chartStats = stats.length ? stats : [{ name: 'No language data', percent: 100, color: '#f85149' }]
-    return await sendChart(response, DEFAULT_OWNER, chartStats, options, PRIVATE_CACHE)
+    return await sendChart(response, DEFAULT_OWNER, stats, options, PRIVATE_CACHE)
   } catch {
     console.warn('Private chart rendering failed')
     return json(response, 500, { error: 'Failed to render chart' }, PRIVATE_CACHE)
