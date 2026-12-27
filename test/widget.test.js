@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
+import widgetScript from '../api/widget-script.js'
 import chart from '../api/chart.js'
 import data from '../api/data.js'
 import privateWidget from '../api/private-widget.js'
@@ -290,5 +291,46 @@ test('public and private PNG endpoints validate radial settings and preserve cac
     assert.equal(pub.body.readUInt32BE(16), 300)
     assert.equal(priv.body.readUInt32BE(16), 300)
     assert.notDeepEqual(pub.body, priv.body)
+  }
+})
+
+test('native JSON exposes only chart fields with the existing authentication and cache policy', async t => {
+  setFixtureKeys(t)
+  const fixture = githubFixture(t)
+  const path = '/api/private-widget?format=native'
+  assert.equal((await call(privateWidget, path)).statusCode, 401)
+  assert.equal((await call(privateWidget, path, 'wrong')).statusCode, 401)
+  assert.equal((await call(privateWidget, path + '&owner=someone', accessKey)).statusCode, 400)
+  assert.equal((await call(privateWidget, path + 'x', accessKey)).statusCode, 400)
+  assert.equal(fixture.calls.length, 0)
+  const result = await call(privateWidget, path, accessKey)
+  assert.equal(result.statusCode, 200)
+  assert.deepEqual(result.body, { stats: buildLanguageStats({ Python: 202, JavaScript: 101 }) })
+  assert.deepEqual(Object.keys(result.body.stats[0]).sort(), ['color', 'name', 'percent'])
+  assert.equal(result.headers['cache-control'], 'private, no-store')
+  assert.equal(result.headers['cdn-cache-control'], 'no-store')
+  assert.equal(result.headers['vercel-cdn-cache-control'], 'no-store')
+  const pub = await call(chart, '/api/chart?format=native')
+  assert.deepEqual(pub.body, { stats: buildLanguageStats({ JavaScript: 101 }) })
+  assert.equal(pub.headers['cache-control'], 'public, max-age=1800, s-maxage=1800')
+  fixture.fail('/private-100/languages')
+  assert.equal((await call(privateWidget, path, accessKey)).statusCode, 502)
+})
+
+test('private copy changes only the mode flag and keeps loader.js on the public script', async t => {
+  setFixtureKeys(t)
+  const source = await readFile(new URL('../scriptable/widget-body.js', import.meta.url), 'utf8')
+  for (const variant of [undefined, 'private']) {
+    const response = {
+      headers: {},
+      setHeader(name, value) { this.headers[name] = value },
+      status(code) { assert.equal(code, 200); return this },
+      send(code) { this.body = code },
+    }
+    widgetScript({ query: { variant } }, response)
+    assert.equal(response.body, variant ? source.replace('const INCLUDE_PRIVATE = false', 'const INCLUDE_PRIVATE = true') : source)
+    assert.equal(response.body.includes(accessKey), false)
+    assert.equal(response.headers['Cache-Control'], 'no-store')
+    assert.ok(response.headers['Content-Type'].startsWith(variant ? 'text/plain' : 'application/javascript'))
   }
 })

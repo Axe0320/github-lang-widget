@@ -32,7 +32,7 @@ export default async function handler(request, response) {
   const params = query(request)
   const format = params.get('format') ?? 'png'
   const options = format === 'png' ? chartOptions(params) : null
-  if (params.has('owner') || (format !== 'top' && !options)) {
+  if (params.has('owner') || (format !== 'top' && format !== 'native' && !options)) {
     return json(response, 400, { error: 'Invalid widget parameters' }, PRIVATE_CACHE)
   }
 
@@ -47,6 +47,7 @@ export default async function handler(request, response) {
     return json(response, 502, { error: LOAD_ERROR }, PRIVATE_CACHE)
   }
 
+  if (format === 'native') return json(response, 200, { stats }, PRIVATE_CACHE)
   if (format === 'top') {
     const [top] = stats
     return json(response, 200, { top: top ? { name: top.name, percent: top.percent } : null }, PRIVATE_CACHE)

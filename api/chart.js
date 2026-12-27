@@ -22,6 +22,11 @@ export default async function handler(request, response) {
     error = LOAD_ERROR
   }
 
+  if (params.get('format') === 'native') {
+    if (error) return json(response, 502, { error })
+    return json(response, 200, { stats }, stats.length ? PUBLIC_CACHE : 'no-store')
+  }
+
   try {
     const cache = stats.length ? PUBLIC_CACHE : 'no-store'
     return await sendChart(response, owner, stats, options, cache, error)
