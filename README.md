@@ -41,9 +41,26 @@ https://<your-project>.vercel.app/api/widget-script   ← JSのソースコー�
 
 Private 用の2つの値は Vercel の Secret として保存します。環境変数設定後は再デプロイが必要です。Preview で Private モードを試す場合は、テスト用のリポジトリに限定した PAT と専用キーを対象ブランチだけに設定してください。対象とする個人アカウントは `lib/githubData.js` の `DEFAULT_OWNER` で固定されています。Private リポジトリを追加したときは PAT の対象選択も更新してください。
 
-### `api/chart.js` のクエリパラメータ
+### PNG API のクエリパラメータ
 
-- `owner` — 対象アカウントを上書き (デフォルト: `Axe0320`)
+`/api/chart` と `/api/private-widget?format=png` で共通です。Private にはこれまでどおり `Authorization: Bearer <専用キー>` が必要です。`/api/data` と Private の `format=top` の応答は変わりません。
+
+- `chart` は `bar`（既定）、`pie`、`donut` のいずれかです。
+- 円グラフ系の `family` は `small`、`medium`（既定）、`large`、`extraLarge` です。`w` と `h` の省略時は下表の基準サイズを使います。正方形でも Small と Large は別のレイアウトなので、サイズは `family` で指定してください。
+- 円グラフ系では `rowBars=1` で Large の個別割合バーを表示し、`0` または省略で非表示にします。Small と Medium は常に非表示、Extra Large は常に表示です。`legendCount` は各レイアウトの上限まで指定でき、省略時は上限、`0` はグラフのみです。`boost` は棒グラフ専用です。`rowBarHeight` は円グラフ系では行に収まる太さに制限します。
+- `theme` は全形式で `dark`（既定）または `light` です。API の識別子は表記どおりに指定します。不正な値は HTTP 400 になります。画像の各辺は 1～4096 px、全体は600万画素までです。
+
+例
+
+```text
+/api/chart?chart=pie&family=medium&theme=light
+/api/chart?chart=donut&family=large&rowBars=1&w=1280&h=1280
+/api/private-widget?format=png&chart=donut&family=extraLarge
+```
+
+#### 棒グラフの既定値と従来の指定
+
+- `owner` — Public のみ対象アカウントを上書き (デフォルト: `Axe0320`)
 - `w`, `h` — 出力画像サイズ (デフォルト: 600x400)
 - `legendCount` — バーの下に言語名を何件テキスト表示するか (デフォルト: 6、`0`でバーのみ)
 - `theme` — `dark` (デフォルト) または `light`。背景・文字色を切り替える
@@ -66,11 +83,53 @@ Scriptable に `scriptable/loader.js` を貼り、`SCRIPT_URL` をデプロイ�
 3. Scriptable 内でスクリプトを実行し、**Set access key** から Vercel の `WIDGET_ACCESS_KEY` と同じ値を入力します。キーは端末の Keychain に保存されます。
 4. ホーム画面とロック画面のウィジェットで、このスクリプトを指定します。ロック画面は既定で Public の集計を表示します。合算後の最上位言語と割合をロック画面に出す場合は `SHOW_PRIVATE_ON_LOCK_SCREEN = true` にします。
 
-白背景にするには、ウィジェットの Parameter に `light`／`white`／`白`／`ホワイト`／`ライト` のいずれかを入力します。既定はダークです。
+### 既存のスクリプトを更新する
+
+先に同じ Vercel プロジェクトの API と配信スクリプトを更新します。既存の環境変数、GitHub PAT、ウィジェット専用キーはそのまま利用できます。
+
+- **Public の loader.js** は配信先が同じなら貼り直し不要です。次回実行時に更新版を読み込みます。
+- **Private または直接貼り付けた Public** は、既存のスクリプト冒頭の `API_ORIGIN`、`OWNER`、`INCLUDE_PRIVATE`、`SHOW_PRIVATE_ON_LOCK_SCREEN` を控え、そのスクリプトの中身を更新版の `widget-body.js` 全体で置き換え、控えた値を戻して保存します。Private では `INCLUDE_PRIVATE = true` を確認してください。Keychain の保存名は `API_ORIGIN` を含むので、同じ URL を維持すればキーの再登録は不要です。
+- 既存のホーム画面ウィジェットはそのまま使えます。表示を変える場合だけ Parameter を編集してください。
+
+### ホーム画面の Parameter
+
+ウィジェットを長押しして「ウィジェットを編集」から Parameter に半角スペース区切りで入力します。英字の大文字・小文字、前後や単語間の余分な空白は無視します。
+
+| 表示 | ダーク | ライト |
+|---|---|---|
+| 棒グラフ | 空欄、`dark`、`bar dark` | `light`、`bar light` |
+| 円グラフ | `pie`、`pie dark` | `pie light` |
+| ドーナツ | `donut`、`donut dark` | `donut light` |
+| 円グラフ + 個別バー（Large） | `pie dark bars` | `pie light bars` |
+| ドーナツ + 個別バー（Large） | `donut dark bars` | `donut light bars` |
+
+`light` の別名は `white`、`白`、`ホワイト`、`ライト`、`dark` の別名は `black`、`黒`、`ブラック`、`ダーク` です。例として `donut 白 bars` も使えます。`bars` が効くのは円グラフ系の Large だけです。
+
+### Scriptable での Preview
+
+1. Scriptable アプリ内でスクリプトを実行し、**Preview** を選びます。**Set access key** は Private のみ表示されます。
+2. Small / Medium / Large / Extra Large、Bar / Pie / Donut、Dark / Light の順に選びます。
+3. Large の Pie / Donut に限り、**Show bars** または **Hide bars** を選びます。
+
+選択はその回だけ有効で、ホーム画面の設定や Keychain は変わりません。途中の Cancel で取得前に終了します。通常のウィジェット実行ではメニューを表示しません。Extra Large のウィジェットプレビューは iPadOS 15 以降の対応 iPad 用です。非対応時は同じ PNG を Quick Look で表示します。
 
 ## 対応ウィジェットサイズ
 
-`widget-body.js` が `config.widgetFamily` を見て自動で出し分けます。
+`widget-body.js` は `config.widgetFamily` でレイアウトを選び、基準画像サイズに `Device.screenScale()` を掛けた解像度で PNG を取得します。
+
+### 円グラフ・ドーナツ
+
+| サイズ | 基準サイズ | グラフ | 言語一覧 | 個別バー | 割合 |
+|---|---|---|---|---|---|
+| Small | 300×300 | 全面 | なし | なし | なし |
+| Medium | 640×300 | 左 | 右に上位5件 | なし | 小数1桁 |
+| Large | 640×640 | 上 | 下に2列、最大15件 | なし | 小数2桁 |
+| Large + `bars` | 640×640 | 上 | 下に1列、上位5件 | あり | 小数2桁 |
+| Extra Large | 1024×640 | 左 | 右に最大15件 | あり | 小数2桁 |
+
+一覧の件数にかかわらず、全言語を GitHub の言語色で12時から割合の大きい順に時計回りに描きます。小さい区画の視認性を保つため、描画時だけ最小角度を補正し、言語数が多いほど補正量と区切り線の幅を抑えます。割合の数値と個別バーには元の集計値を使います。長い言語名は省略表示します。ドーナツ中央の数字は全使用言語数です。データが空の場合は無彩色で表示し、ドーナツの件数は0になります。
+
+### 棒グラフとロック画面
 
 | ファミリー | 表示内容 |
 |---|---|
@@ -100,4 +159,4 @@ Vercel 側でその GitHub リポジトリと連携すれば、`git push` する
 
 ## 検証
 
-`npm ci` の後に `npm test` を実行します。GitHub の応答は架空データに置き換え、テスト用のキーで認証・ページネーション・PNG 生成・ロック画面のリクエストを検証します。
+`npm ci` の後に `npm test` を実行します。GitHub の応答は架空データに置き換え、テスト用のキーで認証・ページネーション・3形式と全サイズの PNG 生成・ロック画面のリクエストを検証します。Scriptable のモックで Parameter、Preview の選択とキャンセル、非対応端末の代替表示も確認します。

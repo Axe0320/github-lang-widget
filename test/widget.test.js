@@ -79,13 +79,14 @@ function githubFixture(t) {
   return { calls, fail: (suffix) => { failure = suffix } }
 }
 
+function setFixtureKeys(t) {
+  const previous = process.env
+  process.env = { ...previous, WIDGET_ACCESS_KEY: accessKey, GITHUB_PRIVATE_TOKEN: githubPrivateToken }
+  t.after(() => { process.env = previous })
+}
+
 test('pagination, authorization, caching and rendering with fixture data', async (t) => {
-  process.env.WIDGET_ACCESS_KEY = accessKey
-  process.env.GITHUB_PRIVATE_TOKEN = githubPrivateToken
-  t.after(() => {
-    delete process.env.WIDGET_ACCESS_KEY
-    delete process.env.GITHUB_PRIVATE_TOKEN
-  })
+  setFixtureKeys(t)
   const fixture = githubFixture(t)
   const topPath = '/api/private-widget?format=top'
   const noStore = (result) => {
@@ -268,4 +269,26 @@ test('keeps separators between language segments and uses the Linguist group col
   assert.equal(bar(stats.slice(0, 1)).props.style.columnGap, 0)
   assert.equal(bar(Array.from({ length: 100 }, (_, i) => ({ name: String(i), percent: 1 })))
     .props.style.columnGap, 0)
+})
+
+test('public and private PNG endpoints validate radial settings and preserve cache policy', async t => {
+  setFixtureKeys(t)
+  const fixture = githubFixture(t)
+  for (const [handler, path, key] of [[chart, '/api/chart'], [privateWidget, '/api/private-widget', accessKey]]) {
+    for (const param of ['chart=unknown', 'chart=pie&family=huge', 'chart=donut&rowBars=2']) {
+      assert.equal((await call(handler, path + '?' + param, key)).statusCode, 400)
+    }
+  }
+  assert.equal(fixture.calls.length, 0)
+  assert.equal((await call(privateWidget, '/api/private-widget?chart=donut')).statusCode, 401)
+  for (const mode of ['pie', 'donut']) {
+    const query = '?chart=' + mode + '&family=small'
+    const pub = await call(chart, '/api/chart' + query)
+    const priv = await call(privateWidget, '/api/private-widget' + query, accessKey)
+    assert.equal(pub.headers['cache-control'], 'public, max-age=1800, s-maxage=1800')
+    assert.equal(priv.headers['cache-control'], 'private, no-store')
+    assert.equal(pub.body.readUInt32BE(16), 300)
+    assert.equal(priv.body.readUInt32BE(16), 300)
+    assert.notDeepEqual(pub.body, priv.body)
+  }
 })

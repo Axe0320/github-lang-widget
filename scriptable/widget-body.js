@@ -80,13 +80,14 @@ const ACCESSORY_FAMILIES = new Set([
   "accessoryInline",
 ])
 
-// Long-press the widget → Edit Widget → Parameter, and type "light"/"white"
-// (or "白"/"ホワイト"/"ライト") to switch it. Anything else (or left blank)
-// stays "dark" — "dark"/"black"/"黒"/"ブラック"/"ダーク" also work explicitly.
 const LIGHT_WORDS = new Set(["light", "white", "白", "ホワイト", "ライト"])
-function resolveTheme() {
-  const param = (args.widgetParameter || "").trim().toLowerCase()
-  return LIGHT_WORDS.has(param) ? "light" : "dark"
+function parseParameter(parameter) {
+  const words = (parameter || "").trim().toLowerCase().split(/\s+/)
+  return {
+    chart: words.find(word => ["bar", "pie", "donut"].includes(word)) || "bar",
+    theme: words.some(word => LIGHT_WORDS.has(word)) ? "light" : "dark",
+    bars: words.includes("bars"),
+  }
 }
 
 async function fetchTopLanguage() {
@@ -125,10 +126,9 @@ async function createAccessoryWidget(family) {
   return widget
 }
 
-async function createImageWidget(family) {
+async function createImageWidget(family, { chart, theme, bars }) {
   const { w, h, legendCount, rowBars, boost, rowBarHeight } =
     IMAGE_SIZE_MAP[family] || IMAGE_SIZE_MAP.medium
-  const theme = resolveTheme()
   // A flat "2x" undersells 3x devices (iPhone Pro/Pro Max, older Plus models),
   // where the image comes back lower-resolution than the screen can actually
   // show. Device.screenScale() gives the real per-device pixel density (2 or
@@ -139,9 +139,13 @@ async function createImageWidget(family) {
   const endpoint = INCLUDE_PRIVATE
     ? "/api/private-widget?format=png"
     : `/api/chart?owner=${encodeURIComponent(OWNER)}`
-  const url = `${endpoint}&w=${reqW}&h=${reqH}&legendCount=${legendCount}&theme=${theme}&rowBars=${
-    rowBars ? 1 : 0
-  }&boost=${boost}&rowBarHeight=${rowBarHeight}`
+  // Keep legacy bar URLs intact. The API applies the radial legend limits
+  // and fixed bar settings for the selected family.
+  const radialBars = family === "extraLarge" || (family === "large" && bars)
+  const layout = chart === "bar"
+    ? `legendCount=${legendCount}&theme=${theme}&rowBars=${rowBars ? 1 : 0}&boost=${boost}&rowBarHeight=${rowBarHeight}`
+    : `chart=${chart}&family=${family}&theme=${theme}&rowBars=${radialBars ? 1 : 0}`
+  const url = `${endpoint}&w=${reqW}&h=${reqH}&${layout}`
   const request = widgetRequest(url, INCLUDE_PRIVATE)
   let image
   try {
@@ -161,25 +165,60 @@ async function createWidget() {
   if (ACCESSORY_FAMILIES.has(family)) {
     return createAccessoryWidget(family)
   }
-  return createImageWidget(family)
+  return createImageWidget(family, parseParameter(args.widgetParameter))
+}
+
+async function choose(title, labels) {
+  const menu = new Alert()
+  menu.title = title
+  for (const label of labels) menu.addAction(label)
+  menu.addCancelAction("Cancel")
+  return menu.presentAlert()
+}
+
+const PREVIEW_SIZES = [
+  { label: "Small", family: "small", method: "presentSmall" },
+  { label: "Medium", family: "medium", method: "presentMedium" },
+  { label: "Large", family: "large", method: "presentLarge" },
+  { label: "Extra Large", family: "extraLarge", method: "presentExtraLarge" },
+]
+
+async function preview() {
+  const action = await choose("GitHub Lang Widget", INCLUDE_PRIVATE ? ["Preview", "Set access key"] : ["Preview"])
+  if (INCLUDE_PRIVATE && action === 1) return setAccessKey()
+  if (action !== 0) return
+
+  const size = await choose("Widget size", PREVIEW_SIZES.map(item => item.label))
+  if (size < 0) return
+  const { family, method } = PREVIEW_SIZES[size]
+  const chart = ["bar", "pie", "donut"][await choose("Chart", ["Bar", "Pie", "Donut"])]
+  if (!chart) return
+  const theme = ["dark", "light"][await choose("Background", ["Dark", "Light"])]
+  if (!theme) return
+  let bars = false
+  if (family === "large" && chart !== "bar") {
+    const choice = await choose("Individual bars", ["Show bars", "Hide bars"])
+    if (choice < 0) return
+    bars = choice === 0
+  }
+
+  const widget = await createImageWidget(family, { chart, theme, bars })
+  if (family !== "extraLarge") return widget[method]()
+  if (Device.isPad() && parseInt(Device.systemVersion(), 10) >= 15 &&
+      typeof widget.presentExtraLarge === "function") {
+    try {
+      return await widget.presentExtraLarge()
+    } catch {
+      // Some Scriptable/iPadOS combinations cannot present this family.
+    }
+  }
+  await QuickLook.present(widget.backgroundImage)
 }
 
 async function main() {
-  if (INCLUDE_PRIVATE && !config.runsInWidget) {
-    const menu = new Alert()
-    menu.title = "GitHub Lang Widget"
-    menu.addAction("Preview")
-    menu.addAction("Set access key")
-    menu.addCancelAction("Cancel")
-    const action = await menu.presentAlert()
-    if (action === 1) return setAccessKey()
-    if (action !== 0) return
-  }
-
   try {
-    const widget = await createWidget()
-    if (config.runsInWidget) Script.setWidget(widget)
-    else await widget.presentMedium()
+    if (!config.runsInWidget) return await preview()
+    Script.setWidget(await createWidget())
   } catch (error) {
     if (config.runsInWidget) {
       const fallback = new ListWidget()
