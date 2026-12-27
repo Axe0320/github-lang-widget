@@ -111,7 +111,9 @@ Scriptable に `scriptable/loader.js` を貼り、`SCRIPT_URL` をデプロイ�
 
 `tall` はこのスクリプトの指定です。iPhone で Scriptable が `extraLarge` または未登録のサイズ名を返した場合は縦長として扱います。通常の Large と同じ名前で通知される場合は `tall` を明示してください。iPad の Extra Large は従来どおり横長です。Preview の Tall は Quick Look で表示します。
 
-API には基準サイズ 400×648 に画面スケールを掛けた寸法を送り、円グラフ系は `family=large` を使います。画像の高さが幅の1.5倍以上の Large は縦長用の配置になります。例として `/api/chart?chart=donut&family=large&w=1200&h=1944&rowBars=1` で確認できます。
+iPhone の Tall では画面の短辺の約87%をウィジェット幅の目安にし、最大400ポイント、縦横比 648:400 で端末の画面スケールを掛けて PNG を取得します。ホーム画面では画像を余白なしで枠内に収め、Quick Look には同じ PNG を渡します。実際の枠の寸法は端末や表示設定によって異なります。直接貼り付けたスクリプトでは、この調整を使うために端末側のコードも更新してください。
+
+円グラフ系は `family=large` を使います。画像の高さが幅の1.5倍以上の Large は縦長用の配置になります。例として `/api/chart?chart=donut&family=large&w=1026&h=1662&rowBars=1` で確認できます。
 
 ### Scriptable での Preview
 

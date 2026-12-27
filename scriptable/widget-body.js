@@ -144,8 +144,16 @@ async function createImageWidget(family, { chart, theme, bars }) {
   // show. Device.screenScale() gives the real per-device pixel density (2 or
   // 3) instead of guessing.
   const pixelScale = Device.screenScale()
-  const reqW = Math.round(w * pixelScale)
-  const reqH = Math.round(h * pixelScale)
+  const phoneTall = tall && Device.isPhone?.()
+  // Scriptable exposes screen size, not the widget frame. Estimate the
+  // portrait width from the Home Screen and keep the chart aspect ratio.
+  let width = w
+  if (phoneTall) {
+    const screen = Device.screenSize()
+    width = Math.min(w, Math.min(screen.width, screen.height) * 0.87)
+  }
+  const reqW = Math.round(width * pixelScale)
+  const reqH = Math.round(width * pixelScale * h / w)
   const endpoint = INCLUDE_PRIVATE
     ? "/api/private-widget?format=png"
     : `/api/chart?owner=${encodeURIComponent(OWNER)}`
@@ -166,7 +174,16 @@ async function createImageWidget(family, { chart, theme, bars }) {
   if (request.response?.statusCode !== 200) throw imageRequestError(request)
 
   const widget = new ListWidget()
-  widget.backgroundImage = image
+  if (phoneTall && config.runsInWidget) {
+    widget.setPadding(0, 0, 0, 0)
+    widget.backgroundColor = new Color(theme === "light" ? "#ffffff" : "#0d1117")
+    const view = widget.addImage(image)
+    view.resizable = true
+    view.applyFittingContentMode()
+    view.centerAlignImage()
+  } else {
+    widget.backgroundImage = image
+  }
   return widget
 }
 
