@@ -127,8 +127,18 @@ async function createAccessoryWidget(family) {
 }
 
 async function createImageWidget(family, { chart, theme, bars }) {
-  const { w, h, legendCount, rowBars, boost, rowBarHeight } =
-    IMAGE_SIZE_MAP[family] || IMAGE_SIZE_MAP.medium
+  // Keep iPad Extra Large landscape. On iPhone an unrecognized Home Screen
+  // family may be the tall size. Never send an unknown family to the API.
+  const known = Object.keys(IMAGE_SIZE_MAP).includes(family)
+  const tall = family === "tall" || (config.runsInWidget && (
+    /(?:^|\s)tall(?:\s|$)/i.test(args.widgetParameter || "") ||
+    ((!known || family === "extraLarge") && Device.isPhone?.())
+  ))
+  if (tall) family = "large"
+  else if (!known) family = "medium"
+  const { w, h, legendCount, rowBars, boost, rowBarHeight } = tall
+    ? { ...IMAGE_SIZE_MAP.large, w: 400, h: 648, legendCount: 20, boost: 1.35 }
+    : IMAGE_SIZE_MAP[family]
   // A flat "2x" undersells 3x devices (iPhone Pro/Pro Max, older Plus models),
   // where the image comes back lower-resolution than the screen can actually
   // show. Device.screenScale() gives the real per-device pixel density (2 or
@@ -181,6 +191,7 @@ const PREVIEW_SIZES = [
   { label: "Medium", family: "medium", method: "presentMedium" },
   { label: "Large", family: "large", method: "presentLarge" },
   { label: "Extra Large", family: "extraLarge", method: "presentExtraLarge" },
+  { label: "Tall (iPhone)", family: "tall" },
 ]
 
 async function preview() {
@@ -196,13 +207,14 @@ async function preview() {
   const theme = ["dark", "light"][await choose("Background", ["Dark", "Light"])]
   if (!theme) return
   let bars = false
-  if (family === "large" && chart !== "bar") {
+  if ((family === "large" || family === "tall") && chart !== "bar") {
     const choice = await choose("Individual bars", ["Show bars", "Hide bars"])
     if (choice < 0) return
     bars = choice === 0
   }
 
   const widget = await createImageWidget(family, { chart, theme, bars })
+  if (family === "tall") return QuickLook.present(widget.backgroundImage)
   if (family !== "extraLarge") return widget[method]()
   if (Device.isPad() && parseInt(Device.systemVersion(), 10) >= 15 &&
       typeof widget.presentExtraLarge === "function") {
