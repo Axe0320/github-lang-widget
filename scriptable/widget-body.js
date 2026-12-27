@@ -33,7 +33,7 @@ function widgetRequest(path, usePrivate = false) {
 
 class PreviewError extends Error {}
 
-function imageRequestError(request) {
+function imageRequestError(request, resource = "PNG") {
   const status = request.response?.statusCode
   const headers = Object.entries(request.response?.headers || {})
   const contentType = headers.find(([name]) => name.toLowerCase() === "content-type")?.[1] || ""
@@ -51,7 +51,7 @@ function imageRequestError(request) {
     return new PreviewError("Vercel は応答しましたが、GitHub の集計に失敗しました（HTTP 502）。")
   }
   return new PreviewError(status
-    ? `PNG を取得できませんでした（HTTP ${status}）。`
+    ? `${resource} を取得できませんでした（HTTP ${status}）。`
     : "サーバーから応答を取得できませんでした。URL と通信状態を確認してください。")
 }
 
@@ -87,6 +87,7 @@ function parseParameter(parameter) {
     chart: words.find(word => ["bar", "pie", "donut"].includes(word)) || "bar",
     theme: words.some(word => LIGHT_WORDS.has(word)) ? "light" : "dark",
     bars: words.includes("bars"),
+    native: words.includes("native"),
   }
 }
 
@@ -126,7 +127,263 @@ async function createAccessoryWidget(family) {
   return widget
 }
 
-async function createImageWidget(family, { chart, theme, bars }) {
+// Native legend dimensions in points. The chart and legend share one
+// ordered set of stats, even when the list shows only the top languages.
+function nativeLayout(family, chart, bars, count) {
+  if (chart === "bar") {
+    // Use up to 270pt for the Large list. Keep full capacity for 15 rows.
+    const largePitch = Math.min(25, 270 / Math.max(1, Math.min(count, 15)))
+    const layout = {
+      small:      { pitch: 19, font: 11 },
+      medium:     { pitch: 19, font: 12 },
+      large:      { pitch: largePitch, font: Math.min(14, largePitch * 2 / 3) },
+      tall:       { pitch: 23, font: 14 },
+      extraLarge: { pitch: 16, font: 11 },
+    }[family]
+    return {
+      ...layout, mini: family !== "small", digits: family === "large" ? 2 : 1,
+      limit: family === "tall" ? 20 : IMAGE_SIZE_MAP[family].legendCount,
+    }
+  }
+  const pitch = Math.min(25, 267 / Math.max(1, Math.min(count, 15)))
+  const layout = {
+    small:      { limit: 0, diameter: 143 },
+    medium:     { limit: 5, diameter: 134, pitch: 25, font: 12.5, digits: 1 },
+    large: bars
+      ? { limit: 7, diameter: 162, pitch: 20, font: 13, mini: true }
+      : { limit: 15, diameter: 155, pitch: 18, font: 11.5, columns: true },
+    tall: bars
+      ? { limit: 15, diameter: Math.min(268, 499 - Math.min(count, 15)*21), pitch: 21, font: 14, mini: true }
+      : { limit: 15, diameter: 268, pitch: 26, font: 12, columns: true },
+    extraLarge: { limit: 15, diameter: 238, pitch, font: Math.min(15, pitch*0.69), mini: true },
+  }[family]
+  return { digits: 2, ...layout }
+}
+
+// Scriptable does not expose the exact widget frame. Scale the reference
+// layout by the short screen edge and leave the outer spacers flexible.
+function nativeWidget(family, { chart, theme, bars }, stats) {
+  const screen = Device.screenSize()
+  const short = Math.min(screen.width, screen.height)
+  const s = Device.isPhone() ? Math.min(400, short * 0.87) / 342 : Math.min(1, short / 820)
+  const small = family === "small"
+  const medium = family === "medium"
+  const tall = family === "tall"
+  const xl = family === "extraLarge"
+  const bar = chart === "bar"
+  const donut = chart === "donut"
+  const light = theme === "light"
+  const bg = new Color(light ? "#ffffff" : "#0d1117")
+  const fg = new Color(light ? "#1f2328" : "#e6edf3")
+  const muted = new Color(light ? "#57606a" : "#8b949e")
+  const track = new Color(light ? "#eaeef2" : "#21262d")
+
+  const { mini, limit, columns, pitch, font, digits, diameter } = nativeLayout(family, chart, bars, stats.length)
+  const list = stats.slice(0, limit)
+  const w = new ListWidget()
+  w.backgroundColor = bg
+  const x = small ? (bar ? 9 : 4) : medium ? 11 : 15
+  const y = small || medium ? 5 : 10
+  w.setPadding(y*s, x*s, y*s, x*s)
+  w.spacing = 0
+
+  function label(parent, value, size, color) {
+    const t = parent.addText(value)
+    t.font = Font.systemFont(size*s)
+    t.textColor = color
+    t.lineLimit = 1
+    t.minimumScaleFactor = 0.72
+  }
+
+  function box(parent, width, height, color) {
+    const b = parent.addStack()
+    b.size = new Size(width*s, height*s)
+    b.cornerRadius = height*s/2
+    b.backgroundColor = color
+    b.addSpacer()
+  }
+
+  function legend(parent, entries, rowWidth = 0) {
+    const barWidth = xl && bar ? 330 : xl ? 102 : 121
+    const h = bar && medium ? 8 : pitch < 19 ? 5 : 6
+    for (const { name, percent, color } of entries) {
+      const row = parent.addStack()
+      row.centerAlignContent()
+      row.size = new Size(rowWidth*s, pitch*s)
+      const ink = new Color(color)
+      const dot = Math.round(font * 0.64)
+      box(row, dot, dot, ink)
+      row.addSpacer((small || columns ? 4 : 6)*s)
+      label(row, name, font, fg)
+      row.addSpacer()
+      if (mini) {
+        const line = row.addStack()
+        line.size = new Size(barWidth*s, h*s)
+        line.backgroundColor = track
+        line.cornerRadius = h*s/2
+        if (percent > 0) box(line, Math.max(1, barWidth*percent/100), h, ink)
+        line.addSpacer()
+      }
+      const right = row.addStack()
+      right.size = new Size((mini ? 4.5 : 4.05)*font*s, 0)
+      right.addSpacer()
+      label(right, percent.toFixed(digits) + "%", font, muted)
+    }
+  }
+
+  function canvas(width, height) {
+    const ctx = new DrawContext()
+    ctx.size = new Size(width, height)
+    ctx.respectScreenScale = true
+    ctx.setFillColor(bg)
+    // Cover the last pixel even if the frame ends between physical pixels.
+    ctx.fillRect(new Rect(0, 0, width + 1, height + 1))
+    return ctx
+  }
+
+  function overview() {
+    const width = (small ? 134 : xl ? 550 : 304)*s
+    const height = (small || medium ? 10 : 14)*s
+    const ctx = canvas(width, height)
+    const gaps = stats.length - 1
+    const gap = gaps > 0 ? Math.min(s, width*0.1/gaps) : 0
+    const weights = stats.map(item => Math.max(item.percent, 0.6))
+    const total = weights.reduce((a, b) => a+b, 0)
+    let start = 0
+    stats.forEach((item, i) => {
+      const length = (width - gap*gaps)*weights[i]/total
+      ctx.setFillColor(new Color(item.color))
+      ctx.fillRect(new Rect(start, 0, length, height))
+      start += length + gap
+    })
+    const strip = w.addStack()
+    strip.size = new Size(width, height)
+    strip.cornerRadius = height/2
+    strip.backgroundImage = ctx.getImage()
+    strip.addSpacer()
+  }
+
+  function disk(parent, size) {
+    const d = size*s
+    const ctx = canvas(d, d)
+    drawDisk(ctx, stats, d, bg, track, donut)
+    const ring = parent.addStack()
+    ring.size = new Size(d, d)
+    ring.backgroundImage = ctx.getImage()
+    ring.layoutVertically()
+    ring.addSpacer()
+    if (!donut) return
+    for (const [value, ratio, color] of [
+      [String(stats.length), 0.21, fg],
+      [stats.length === 1 ? "Language" : "Languages", 0.078, muted],
+    ]) {
+      const line = ring.addStack()
+      line.addSpacer()
+      label(line, value, ratio*size, color)
+      line.addSpacer()
+    }
+    ring.addSpacer()
+  }
+
+  w.addSpacer()
+  if (bar) {
+    label(w, OWNER, small ? 10 : 12, muted)
+    w.addSpacer((small || medium ? 5 : 8)*s)
+    if (stats.length) overview()
+    else label(w, "No language data", 11, muted)
+    w.addSpacer((small || medium ? 7 : 10)*s)
+    legend(w, list)
+  } else if (medium || xl) {
+    const split = w.addStack()
+    split.centerAlignContent()
+    disk(split, diameter)
+    split.addSpacer((medium ? 12 : 24)*s)
+    const side = split.addStack()
+    side.layoutVertically()
+    legend(side, list)
+  } else {
+    const top = w.addStack()
+    top.addSpacer()
+    disk(top, diameter)
+    top.addSpacer()
+    if (list.length) w.addSpacer((tall ? 16 : 10)*s)
+    if (columns && list.length > 1) {
+      // One horizontal stack per pair keeps both labels on the same baseline.
+      const count = Math.ceil(list.length / 2)
+      for (let i = 0; i < count; i++) {
+        const pair = w.addStack()
+        legend(pair, [list[i]], 148)
+        if (i + count < list.length) {
+          pair.addSpacer(12*s)
+          legend(pair, [list[i + count]], 148)
+        } else {
+          pair.addSpacer(160*s)
+        }
+      }
+    } else {
+      legend(w, list)
+    }
+  }
+  w.addSpacer()
+  return w
+}
+
+// Match the PNG minimum angles without changing any numeric percentages.
+function drawDisk(ctx, stats, d, bg, track, donut) {
+  const r = d / 2
+  const center = new Point(r, r)
+  const edge = a => new Point(r + r * Math.sin(a), r - r * Math.cos(a))
+  const weights = stats.map(({ percent }) => Math.max(percent, Math.min(0.6, 12 / stats.length)))
+  const total = weights.reduce((a, b) => a + b, 0)
+  const lines = new Path()
+  let a = 0
+  if (stats.length < 2) {
+    ctx.setFillColor(stats.length ? new Color(stats[0].color) : track)
+    ctx.fillEllipse(new Rect(0, 0, d, d))
+  } else {
+    stats.forEach(({ color }, i) => {
+      const arc = 2 * Math.PI * weights[i] / total
+      const n = Math.ceil(arc * 32)
+      const path = new Path()
+      path.move(center)
+      for (let k = 0; k <= n; k++) path.addLine(edge(a + arc * k / n))
+      path.addLine(center)
+      ctx.addPath(path)
+      ctx.setFillColor(new Color(color))
+      ctx.fillPath()
+      lines.move(center)
+      lines.addLine(edge(a))
+      a += arc
+    })
+    ctx.setStrokeColor(bg)
+    ctx.setLineWidth(d * Math.min(1.7 / 300, 0.035 * Math.PI / stats.length))
+    ctx.addPath(lines)
+    ctx.strokePath()
+  }
+  if (!donut) return
+  ctx.setFillColor(bg)
+  ctx.fillEllipse(new Rect(d * 0.197, d * 0.197, d * 0.606, d * 0.606))
+}
+
+async function loadNativeStats() {
+  const path = INCLUDE_PRIVATE
+    ? "/api/private-widget?format=native"
+    : "/api/chart?owner=" + encodeURIComponent(OWNER) + "&format=native"
+  const request = widgetRequest(path, INCLUDE_PRIVATE)
+  let data
+  try {
+    data = await request.loadJSON()
+  } catch {
+    throw imageRequestError(request, "言語データ")
+  }
+  if (request.response?.statusCode !== 200 || !Array.isArray(data?.stats)) {
+    throw imageRequestError(request, "言語データ")
+  }
+  return data.stats
+}
+
+async function createHomeWidget(family, options) {
+  const { chart, theme, bars } = options
   // Keep iPad Extra Large landscape. On iPhone an unrecognized Home Screen
   // family may be the tall size. Never send an unknown family to the API.
   const known = Object.keys(IMAGE_SIZE_MAP).includes(family)
@@ -134,6 +391,10 @@ async function createImageWidget(family, { chart, theme, bars }) {
     /(?:^|\s)tall(?:\s|$)/i.test(args.widgetParameter || "") ||
     ((!known || family === "extraLarge") && Device.isPhone?.())
   ))
+  if (options.native) {
+    const layout = tall ? "tall" : known ? family : "medium"
+    return nativeWidget(layout, options, await loadNativeStats())
+  }
   if (tall) family = "large"
   else if (!known) family = "medium"
   const { w, h, legendCount, rowBars, boost, rowBarHeight } = tall
@@ -144,7 +405,10 @@ async function createImageWidget(family, { chart, theme, bars }) {
   // show. Device.screenScale() gives the real per-device pixel density (2 or
   // 3) instead of guessing.
   const pixelScale = Device.screenScale()
-  const phoneTall = tall && Device.isPhone?.()
+  const onTallPhone = tall && Device.isPhone?.()
+  const hd = onTallPhone && config.runsInWidget &&
+    /(?:^|\s)hd(?:\s|$)/i.test(args.widgetParameter || "")
+  const phoneTall = onTallPhone && !hd
   // Scriptable exposes screen size, not the widget frame. Estimate the
   // portrait width from the Home Screen and keep the chart aspect ratio.
   let width = w
@@ -152,8 +416,9 @@ async function createImageWidget(family, { chart, theme, bars }) {
     const screen = Device.screenSize()
     width = Math.min(w, Math.min(screen.width, screen.height) * 0.87)
   }
-  const reqW = Math.round(width * pixelScale)
-  const reqH = Math.round(width * pixelScale * h / w)
+  const scale = hd ? Math.min(pixelScale, 3) : pixelScale
+  const reqW = Math.round((hd ? 640 : width) * scale)
+  const reqH = Math.round((hd ? 1036 : width * h / w) * scale)
   const endpoint = INCLUDE_PRIVATE
     ? "/api/private-widget?format=png"
     : `/api/chart?owner=${encodeURIComponent(OWNER)}`
@@ -192,7 +457,7 @@ async function createWidget() {
   if (ACCESSORY_FAMILIES.has(family)) {
     return createAccessoryWidget(family)
   }
-  return createImageWidget(family, parseParameter(args.widgetParameter))
+  return createHomeWidget(family, parseParameter(args.widgetParameter))
 }
 
 async function choose(title, labels) {
@@ -219,8 +484,17 @@ async function preview() {
   const size = await choose("Widget size", PREVIEW_SIZES.map(item => item.label))
   if (size < 0) return
   const { family, method } = PREVIEW_SIZES[size]
-  const chart = ["bar", "pie", "donut"][await choose("Chart", ["Bar", "Pie", "Donut"])]
-  if (!chart) return
+  // Quick Look can present a PNG but cannot present a native ListWidget.
+  const canPresentXL = family === "extraLarge" && Device.isPad() &&
+    parseInt(Device.systemVersion(), 10) >= 15
+  const labels = ["Bar", "Pie", "Donut"]
+  if (family !== "tall" && (family !== "extraLarge" || canPresentXL)) {
+    labels.push("Bar (Native)", "Pie (Native)", "Donut (Native)")
+  }
+  const mode = await choose("Chart", labels)
+  if (mode < 0 || mode >= labels.length) return
+  const chart = ["bar", "pie", "donut"][mode % 3]
+  const native = mode >= 3
   const theme = ["dark", "light"][await choose("Background", ["Dark", "Light"])]
   if (!theme) return
   let bars = false
@@ -230,17 +504,17 @@ async function preview() {
     bars = choice === 0
   }
 
-  const widget = await createImageWidget(family, { chart, theme, bars })
+  const widget = await createHomeWidget(family, { chart, theme, bars, native })
   if (family === "tall") return QuickLook.present(widget.backgroundImage)
   if (family !== "extraLarge") return widget[method]()
-  if (Device.isPad() && parseInt(Device.systemVersion(), 10) >= 15 &&
-      typeof widget.presentExtraLarge === "function") {
+  if (canPresentXL && typeof widget.presentExtraLarge === "function") {
     try {
       return await widget.presentExtraLarge()
     } catch {
       // Some Scriptable/iPadOS combinations cannot present this family.
     }
   }
+  if (native) throw new PreviewError("Extra Large のネイティブ表示は対応する iPad のホーム画面で確認してください。")
   await QuickLook.present(widget.backgroundImage)
 }
 

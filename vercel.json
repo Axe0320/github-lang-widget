@@ -1,4 +1,5 @@
 {
+  "buildCommand": "npm test && node --test --test-isolation=none",
   "functions": {
     "api/widget-script.js": {
       "includeFiles": "scriptable/**"

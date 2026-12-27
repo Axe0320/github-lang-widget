@@ -115,17 +115,42 @@ iPhone の Tall では画面の短辺の約87%をウィジェット幅の目安�
 
 円グラフ系は `family=large` を使います。画像の高さが幅の1.5倍以上の Large は縦長用の配置になります。例として `/api/chart?chart=donut&family=large&w=1026&h=1662&rowBars=1` で確認できます。
 
+### PNG とネイティブ描画の切り替え
+
+既存の Parameter は引き続き PNG を使います。ホーム画面で `native` を追加すると、全5サイズと3形式で言語名・割合・ドーナツ中央の文字を Scriptable が描画します。外すと PNG に戻ります。ロック画面には影響しません。
+
+| 表示 | Parameter の例 |
+|---|---|
+| 棒グラフ | `bar dark native` |
+| 円グラフ | `pie light native` |
+| ドーナツ（Large では2列） | `donut dark native` |
+| ドーナツと個別バー（Large は7件） | `donut dark bars native` |
+| 縦長のドーナツと個別バー（最大15件） | `donut dark bars tall native` |
+| 同じ縦長枠で標準 PNG | `donut dark bars tall` |
+| 同じ縦長枠で高解像度 PNG | `donut dark bars tall hd` |
+
+`hd` は iPhone の Tall のホーム画面専用です。640×1036 に画面倍率を最大3倍まで掛けた PNG を背景に使います。3倍画像の展開には約23 MiBを要します。表示に失敗したら `hd` を外してください。`native` と両方指定した場合は `native` を優先します。
+
+ネイティブ表示では、一覧の上限を超える言語も全体グラフとドーナツの件数に含めます。更新時に最新の集計順・色・割合を読み込みます。更新間隔は iOS とキャッシュに依存します。Large の棒グラフは件数に合わせて文字と行間を調整します。2列の一覧は左右の行を揃えます。
+
+#### API と更新方法
+
+- Public は `/api/chart?owner=<ユーザー名>&format=native`、Private は `/api/private-widget?format=native` を使います。JSON の `stats` 配列に全言語の `name`、`percent`、`color` を割合順に返します。Private の専用キー認証と `private, no-store` は PNG と共通です。リポジトリ名やバイト数は返しません。
+- 先に API を更新します。Public の loader は次回実行時に更新されます。直接貼り付けた場合は端末側も更新してください。旧 API でネイティブ表示を指定した場合や認証に失敗した場合は `N/A` になることがあります。
+- Private は自分の配信先の `/api/widget-script?variant=private` で `INCLUDE_PRIVATE = true` に設定済みのコードをテキストで確認し、既存の Scriptable スクリプトに全文を貼り付けて保存します。キーは含まれません。自動読み込みは使いません。以前と同じ `API_ORIGIN` とロック画面の公開設定を維持してください。試験用の `demo`、`swap` は不要です。
+
 ### Scriptable での Preview
 
 1. Scriptable アプリ内でスクリプトを実行し、**Preview** を選びます。**Set access key** は Private のみ表示されます。
 2. Small / Medium / Large / Extra Large / Tall (iPhone)、Bar / Pie / Donut、Dark / Light の順に選びます。
+   Small、Medium、Large、対応する iPad の Extra Large では **Bar (Native)**、**Pie (Native)**、**Donut (Native)** も選択できます。Tall のネイティブ表示はホーム画面の縦長枠で確認してください。Quick Look は PNG 専用です。
 3. Large と Tall の Pie / Donut に限り、**Show bars** または **Hide bars** を選びます。
 
-選択はその回だけ有効で、ホーム画面の設定や Keychain は変わりません。途中の Cancel で取得前に終了します。通常のウィジェット実行ではメニューを表示しません。Extra Large のウィジェットプレビューは iPadOS 15 以降の対応 iPad 用です。非対応時は同じ PNG を Quick Look で表示します。
+選択はその回だけ有効で、ホーム画面の設定や Keychain は変わりません。途中の Cancel で取得前に終了します。通常のウィジェット実行ではメニューを表示しません。Extra Large のウィジェットプレビューは iPadOS 15 以降の対応 iPad 用です。非対応時は PNG を Quick Look で表示します。ネイティブ表示を開けない場合は案内が表示されます。
 
 ## 対応ウィジェットサイズ
 
-`widget-body.js` は `config.widgetFamily` でレイアウトを選び、基準画像サイズに `Device.screenScale()` を掛けた解像度で PNG を取得します。
+`widget-body.js` は `config.widgetFamily` でレイアウトを選びます。PNG では基準画像サイズに `Device.screenScale()` を掛けた解像度で PNG を取得します。
 
 ### 円グラフ・ドーナツ
 
@@ -172,4 +197,4 @@ Vercel 側でその GitHub リポジトリと連携すれば、`git push` する
 
 ## 検証
 
-`npm ci` の後に `npm test` を実行します。GitHub の応答は架空データに置き換え、テスト用のキーで認証・ページネーション・3形式と全サイズの PNG 生成・ロック画面のリクエストを検証します。Scriptable のモックで Parameter、Preview の選択とキャンセル、非対応端末の代替表示も確認します。
+`npm ci` の後に `npm test` を実行します。GitHub の応答は架空データに置き換え、テスト用のキーで認証・ページネーション・3形式と全サイズの PNG 生成・ロック画面のリクエストを検証します。Scriptable のモックで Parameter、Preview の選択とキャンセル、非対応端末の代替表示に加え、ネイティブの全サイズ、表示件数、順位の変化、HD の解像度も確認します。
