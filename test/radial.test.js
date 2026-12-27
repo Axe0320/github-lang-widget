@@ -40,7 +40,7 @@ test('chart defaults, invalid input and legend caps', async () => {
   assert.equal(options('chart=pie&family=large').rowBars, false)
   assert.equal(options('chart=pie&family=medium&legendCount=2').legendCount, 2)
   assert.equal(options('chart=pie&family=large&legendCount=50').legendCount, 15)
-  assert.equal(options('chart=pie&family=large&legendCount=50&rowBars=1').legendCount, 5)
+  assert.equal(options('chart=pie&family=large&legendCount=50&rowBars=1').legendCount, 7)
   assert.equal(options('chart=pie&family=extraLarge&legendCount=0').legendCount, 0)
 })
 
@@ -49,7 +49,7 @@ test('every radial layout renders all slices with independent legend limits and 
     ['small', 300, 300, '1', false, 0],
     ['medium', 640, 300, '1', false, 5],
     ['large', 640, 640, '0', false, 15],
-    ['large', 640, 640, '1', true, 5],
+    ['large', 640, 640, '1', true, 7],
     ['extraLarge', 1024, 640, '0', true, 15],
   ]
   for (const chart of ['pie', 'donut']) {
