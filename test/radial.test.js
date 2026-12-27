@@ -96,3 +96,34 @@ test('empty, single, few, extremely small and many slices', async () => {
   assert.ok(many[0] > 0.88 * Math.PI * 2)
   assert.ok(Math.abs(many.reduce((a, b) => a + b) - Math.PI * 2) < 1e-10)
 })
+
+test('tall charts fit up to 15 rows without reducing the regular Large line spacing', async () => {
+  for (const chart of ['pie', 'donut']) {
+    const params = { chart, family: 'large', w: 640, rowBars: '1' }
+    assert.equal(options({ ...params, h: 959 }).legendCount, 7)
+    assert.equal(options({ ...params, h: 960 }).legendCount, 15)
+    assert.equal(options({ ...params, h: 1037, legendCount: 7 }).legendCount, 7)
+    const settings = options({ ...params, h: 1037 })
+    let lastDiameter = Infinity
+    for (const count of [7, 11, 12, 15, 18]) {
+      const tree = buildRadialTree({ ...settings, stats: stats.slice(0, count) })
+      const [graph, legend] = tree.props.children
+      const diameter = graph.props.style.width
+      const rows = legend.props.children[0].props.children
+      assert.equal(rows.length, Math.min(count, 15))
+      assert.equal(labels(tree).filter(s => s.endsWith('%')).length, rows.length)
+      assert.ok(diameter <= lastDiameter && diameter >= 320)
+      lastDiameter = diameter
+      const rowHeight = rows[0].props.style.height
+      assert.ok(rowHeight >= 40)
+      assert.ok(diameter + tree.props.style.gap + rowHeight * rows.length <= 984)
+    }
+    for (const rowBars of ['1', '0']) {
+      const scaled = options({ ...params, w: 1200, h: 1944, rowBars })
+      const tree = buildRadialTree({ ...scaled, stats })
+      assert.equal(tree.props.children[1].props.children.length, rowBars === '1' ? 1 : 2)
+      assert.equal(labels(tree).filter(s => s.endsWith('%')).length, 15)
+      await png(stats, scaled)
+    }
+  }
+})

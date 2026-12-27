@@ -103,13 +103,21 @@ Scriptable に `scriptable/loader.js` を貼り、`SCRIPT_URL` をデプロイ�
 | 円グラフ + 個別バー（Large） | `pie dark bars` | `pie light bars` |
 | ドーナツ + 個別バー（Large） | `donut dark bars` | `donut light bars` |
 
-`light` の別名は `white`、`白`、`ホワイト`、`ライト`、`dark` の別名は `black`、`黒`、`ブラック`、`ダーク` です。例として `donut 白 bars` も使えます。`bars` が効くのは円グラフ系の Large だけです。
+`light` の別名は `white`、`白`、`ホワイト`、`ライト`、`dark` の別名は `black`、`黒`、`ブラック`、`ダーク` です。例として `donut 白 bars` も使えます。`bars` が効くのは円グラフ系の Large と Tall だけです。
+
+### iPhone の縦長ウィジェット（Tall）
+
+縦長の枠で `donut dark bars tall` と入力すると、上部にドーナツ、下部に最大15件のバーを表示します。言語数が増えると円を小さくして、一覧の行間を確保します。`donut dark tall` なら下部は2列で最大15件です。円グラフも同じ配置です。`bar dark tall` では上部に全体の棒グラフを置き、下に最大20件を1列で表示します。枠のサイズはホーム画面で選択してください。
+
+`tall` はこのスクリプトの指定です。iPhone で Scriptable が `extraLarge` または未登録のサイズ名を返した場合は縦長として扱います。通常の Large と同じ名前で通知される場合は `tall` を明示してください。iPad の Extra Large は従来どおり横長です。Preview の Tall は Quick Look で表示します。
+
+API には基準サイズ 400×648 に画面スケールを掛けた寸法を送り、円グラフ系は `family=large` を使います。画像の高さが幅の1.5倍以上の Large は縦長用の配置になります。例として `/api/chart?chart=donut&family=large&w=1200&h=1944&rowBars=1` で確認できます。
 
 ### Scriptable での Preview
 
 1. Scriptable アプリ内でスクリプトを実行し、**Preview** を選びます。**Set access key** は Private のみ表示されます。
-2. Small / Medium / Large / Extra Large、Bar / Pie / Donut、Dark / Light の順に選びます。
-3. Large の Pie / Donut に限り、**Show bars** または **Hide bars** を選びます。
+2. Small / Medium / Large / Extra Large / Tall (iPhone)、Bar / Pie / Donut、Dark / Light の順に選びます。
+3. Large と Tall の Pie / Donut に限り、**Show bars** または **Hide bars** を選びます。
 
 選択はその回だけ有効で、ホーム画面の設定や Keychain は変わりません。途中の Cancel で取得前に終了します。通常のウィジェット実行ではメニューを表示しません。Extra Large のウィジェットプレビューは iPadOS 15 以降の対応 iPad 用です。非対応時は同じ PNG を Quick Look で表示します。
 
@@ -125,6 +133,8 @@ Scriptable に `scriptable/loader.js` を貼り、`SCRIPT_URL` をデプロイ�
 | Medium | 640×300 | 左 | 右に上位5件 | なし | 小数1桁 |
 | Large | 640×640 | 上 | 下に2列、最大15件 | なし | 小数2桁 |
 | Large + `bars` | 640×640 | 上 | 下に1列、上位7件 | あり | 小数2桁 |
+| Tall | 400×648 | 上 | 下に2列、最大15件 | なし | 小数2桁 |
+| Tall + `bars` | 400×648 | 上 | 下に1列、最大15件 | あり | 小数2桁 |
 | Extra Large | 1024×640 | 左 | 右に最大15件 | あり | 小数2桁 |
 
 一覧の件数にかかわらず、全言語を GitHub の言語色で12時から割合の大きい順に時計回りに描きます。小さい区画の視認性を保つため、描画時だけ最小角度を補正し、言語数が多いほど補正量と区切り線の幅を抑えます。割合の数値と個別バーには元の集計値を使います。長い言語名は省略表示します。ドーナツ中央の数字は全使用言語数です。データが空の場合は無彩色で表示し、ドーナツの件数は0になります。
@@ -136,6 +146,7 @@ Scriptable に `scriptable/loader.js` を貼り、`SCRIPT_URL` をデプロイ�
 | `small` (iPhone ホーム画面) | 棒グラフ + 上位5言語のテキスト（%は右端固定、行ごとのミニバーは無し） |
 | `medium` | 棒グラフ + 上位5言語（太めのミニバー付き） |
 | `large` | 棒グラフ + 上位15言語（ミニバー付き） |
+| Tall（iPhone 縦長） | 棒グラフ + 上位20言語（ミニバー付き） |
 | `extraLarge` (iPad ホーム画面) | 棒グラフ + 上位15言語（ミニバー付き） |
 | `accessoryCircular` / `accessoryRectangular` / `accessoryInline` (ロック画面) | 最も使用率の高い言語名 + % のテキスト表示のみ |
 

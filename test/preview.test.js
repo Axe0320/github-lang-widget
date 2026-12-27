@@ -15,7 +15,7 @@ async function run({ family, parameter, choices = [], privateMode = false, pad =
   await runInNewContext(script.replace('INCLUDE_PRIVATE = false', 'INCLUDE_PRIVATE = ' + privateMode), {
     args,
     config: { runsInWidget: Boolean(family), widgetFamily: family },
-    Device: { screenScale: () => 3, isPad: () => pad, systemVersion: () => version },
+    Device: { screenScale: () => 3, isPhone: () => !pad, isPad: () => pad, systemVersion: () => version },
     Keychain: { contains: () => true, get: () => 'fixture', set: (...args) => writes.push(args) },
     Request: class {
       constructor(url) { this.url = new URL(url); requests.push(this) }
@@ -111,4 +111,39 @@ test('cancel at any prompt, key registration and unsupported extra large preview
     assert.deepEqual(result.presentations, ['fixture-image'])
     assert.equal(result.requests[0].url.searchParams.get('family'), 'extraLarge')
   }
+})
+
+test('iPhone tall home and Quick Look preview share supported portrait requests', async () => {
+  for (const [mode, chart] of ['bar', 'pie', 'donut'].entries()) {
+    for (const bars of mode === 0 ? [true] : [true, false]) {
+      const parameter = chart + ' dark' + (bars ? ' bars' : '')
+      const preview = await run({
+        privateMode: true, pad: false, choices: [0, 4, mode, 0, bars ? 0 : 1],
+      })
+      assert.deepEqual(preview.presentations, ['fixture-image'])
+      assert.equal(preview.menus.length, mode === 0 ? 4 : 5)
+      const url = preview.requests[0].url
+      assert.equal(url.pathname, '/api/private-widget')
+      assert.equal(url.searchParams.get('w'), '1200')
+      assert.equal(url.searchParams.get('h'), '1944')
+      assert.equal(url.searchParams.get('rowBars'), bars ? '1' : '0')
+      assert.equal(url.searchParams.get('legendCount'), chart === 'bar' ? '20' : null)
+      if (mode) assert.equal(url.searchParams.get('family'), 'large')
+      for (const family of ['unrecognized', 'extraLarge', 'large']) {
+        const home = await run({
+          family, pad: false, privateMode: true,
+          parameter: family === 'large' ? parameter + ' TALL' : parameter,
+        })
+        assert.equal(home.requests[0].url.href, url.href)
+        assert.equal(home.requests[0].headers.Authorization, 'Bearer fixture')
+        assert.deepEqual(home.presentations, ['fixture-image'])
+      }
+    }
+  }
+  const regularBar = await run({ family: 'large', parameter: 'bar', pad: false })
+  assert.equal(regularBar.requests[0].url.searchParams.get('legendCount'), '15')
+  const ipad = await run({ family: 'unrecognized', parameter: 'pie', pad: true })
+  assert.equal(ipad.requests[0].url.searchParams.get('family'), 'medium')
+  const large = await run({ family: 'large', parameter: 'donut bars', pad: false })
+  assert.equal(large.requests[0].url.searchParams.get('h'), '1920')
 })
